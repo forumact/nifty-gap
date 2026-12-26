@@ -3,6 +3,7 @@
 Nifty opening-gap tracker: predict, record, score.
 
   python gap_tracker.py backtest          test both models on about 2 years of history
+  python gap_tracker.py replay            show the last 5 sessions in detail
   python gap_tracker.py predict evening   run at 15:20 IST: next session's open
   python gap_tracker.py predict morning   run at 08:45 IST: today's open
   python gap_tracker.py score             run at 09:30 IST: fill in what really happened
@@ -207,6 +208,26 @@ def cmd_backtest(hourly, daily):
             print(f"    {FEATURES[slot][i]:<16}{m.b[i]:+.3f}")
 
 
+def cmd_replay(hourly, daily, sessions=5):
+    """Show what each model would have said, trained only on days before each target."""
+    print("REPLAY: worked out afterwards from history, not live predictions")
+    for slot in SLOT_TIME:
+        X, y, days = training_set(hourly, daily, slot)
+        print(f"\n{slot.upper()} model")
+        for i in range(max(MIN_TRAIN, len(y) - sessions), len(y)):
+            m = Ridge().fit(X[:i], y[:i])
+            gap = float(m.predict(X[i])[0])
+            prev = float(daily["Close"].iloc[list(daily.index).index(days[i]) - 1])
+            print(f"{days[i]:%a %d %b} | prev close {prev:.2f} | said {call(gap)} {gap:+.2f}%"
+                  f" | P(up) {np.mean(gap + m.resid > 0):.0%}"
+                  f" | opened {daily.loc[days[i], 'Open']:.2f} {call(y[i])} {y[i]:+.2f}%"
+                  f" | {'correct' if call(gap) == call(y[i]) else 'wrong'}")
+            print("    " + ", ".join(f"{n} {v:+.2f}%" for n, v in zip(FEATURES[slot], X[i])))
+            effect = m.scale(X[i])[0] * m.b
+            print("    effect: " + ", ".join(f"{FEATURES[slot][k]} {effect[k]:+.2f}"
+                                              for k in np.argsort(-np.abs(effect))[:4]))
+
+
 def read_log():
     if LOG.exists():
         return pd.read_csv(LOG, dtype=object)
@@ -318,7 +339,7 @@ def cmd_report():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["backtest", "predict", "score", "report"])
+    p.add_argument("command", choices=["backtest", "replay", "predict", "score", "report"])
     p.add_argument("slot", nargs="?", choices=list(SLOT_TIME))
     p.add_argument("--wait", action="store_true", help="if started early, wait for the slot time")
     a = p.parse_args()
@@ -334,6 +355,8 @@ def main():
     hourly, daily = load_data()
     if a.command == "backtest":
         cmd_backtest(hourly, daily)
+    elif a.command == "replay":
+        cmd_replay(hourly, daily)
     elif a.command == "score":
         cmd_score(daily)
     else:
