@@ -32,6 +32,7 @@ Under **Settings > Secrets and variables > Actions**, add the secrets `TELEGRAM_
 
 - GitHub can start a scheduled job late or, at busy times, skip it. The prediction jobs start 30 minutes early and wait. A late run still uses only prices up to 15:20 or 08:45, so the test stays honest.
 - Data comes from Yahoo Finance through an unofficial library. It can be delayed or missing, and Yahoo may refuse some requests from GitHub.
+- Results are scored with official Nifty prices from NSE's MCP service. If NSE is unavailable, Yahoo is used; the `price_source` column shows which.
 - GIFT Nifty and FII/DII figures are not included.
 - The US 10-year is tracked through note futures (`us10y_note`). That price falls when the yield rises.
 - Don't change settings during the test period.

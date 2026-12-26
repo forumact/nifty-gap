@@ -12,7 +12,9 @@ Nifty opening-gap tracker: predict, record, score.
 It places no orders. Predictions are estimates, not trading advice.
 """
 import argparse
+import asyncio
 import html
+import json
 import math
 import os
 import re
@@ -63,26 +65,73 @@ SLOT_LABEL = {"evening": "3:20 PM", "morning": "8:45 AM"}
 ICON = {"GAP UP": "\U0001F7E2", "GAP DOWN": "\U0001F534", "FLAT": "\u26AA"}
 COLUMNS = ["slot", "base_date", "run_at", "pred_gap_pct", "call", "prob_up", "typical_error",
            "top_factors", "missing", "target_date", "actual_open", "actual_gap_pct",
-           "actual_call", "call_correct"]
+           "actual_call", "call_correct", "price_source"]
 
 
 # ---------------- data ----------------
+def fetch(ticker, period, interval):
+    import yfinance as yf
+    for attempt in range(4):                             # Yahoo sometimes refuses the first try
+        try:
+            df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False)
+            if len(df):
+                return df.dropna(subset=["Open", "Close"])
+        except Exception as exc:
+            print(f"  {ticker}: {type(exc).__name__}", file=sys.stderr)
+        if attempt < 3:
+            clock.sleep(10 * (attempt + 1))
+    return pd.DataFrame()
+
+
+def yahoo_daily():
+    daily = fetch("^NSEI", "3y", "1d")
+    if not len(daily):
+        return pd.DataFrame(columns=["Open", "Close"], dtype=float)
+    daily = daily[["Open", "Close"]].copy()
+    daily.index = [d.date() for d in daily.index]
+    return daily[~daily.index.duplicated(keep="last")].sort_index()
+
+
+async def nse_call(url, tool, args):
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamablehttp_client
+    async with streamablehttp_client(url) as (reader, writer, _):
+        async with ClientSession(reader, writer) as session:
+            await session.initialize()
+            result = await session.call_tool(tool, args)
+            if result.isError:
+                raise RuntimeError("NSE returned an error")
+            return json.loads(result.content[0].text)
+
+
+def nse_prices():
+    """Official Nifty open/close by date from NSE's MCP service. Empty if NSE is unavailable."""
+    def ask(url, tool, args):
+        for attempt in range(2):
+            try:
+                return asyncio.run(asyncio.wait_for(nse_call(url, tool, args), 45))
+            except (Exception, BaseExceptionGroup) as exc:
+                print(f"  NSE {tool}: {type(exc).__name__}", file=sys.stderr)
+                if attempt == 0:
+                    clock.sleep(5)
+        return {}
+
+    prices = {}
+    past = ask("https://mcp.nseindia.in/bhavcopy/cm/mcp", "get_index_history",
+               {"indexName": "NIFTY 50", "months": 3, "endDate": "today"})
+    for r in past.get("data", []):
+        if r.get("open") and r.get("close"):
+            prices[datetime.strptime(r["date"], "%Y-%m-%d").date()] = (r["open"], r["close"])
+    live = ask("https://mcp.nseindia.in/cmmkt/mcp", "cm_get_index_quote", {"indexName": "NIFTY 50"})
+    quote = live.get("index", {})
+    if quote.get("open") and live.get("nseTimestamp"):
+        day = datetime.strptime(live["nseTimestamp"][:11], "%d-%b-%Y").date()
+        prices.setdefault(day, (quote["open"], quote["last"]))   # today: the close is not final yet
+    return pd.DataFrame.from_dict(prices, orient="index", columns=["Open", "Close"], dtype=float).sort_index()
+
+
 def load_data():
     """Return (hourly closes per name, indexed by bar END in IST; daily Nifty open/close)."""
-    import yfinance as yf
-
-    def fetch(ticker, period, interval):
-        for attempt in range(4):                         # Yahoo sometimes refuses the first try
-            try:
-                df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=False)
-                if len(df):
-                    return df.dropna(subset=["Open", "Close"])
-            except Exception as exc:
-                print(f"  {ticker}: {type(exc).__name__}", file=sys.stderr)
-            if attempt < 3:
-                clock.sleep(10 * (attempt + 1))
-        return pd.DataFrame()
-
     hourly = {}
     for name, ticker in TICKERS.items():
         try:
@@ -95,12 +144,10 @@ def load_data():
         except Exception as exc:
             print(f"  {name}: {exc}", file=sys.stderr)
         print(f"  warning: no data for {name} ({ticker})", file=sys.stderr)
-    daily = fetch("^NSEI", "3y", "1d")
+    daily = yahoo_daily()
     if "nifty" not in hourly or not len(daily):
         sys.exit("Could not download Nifty data. Check the connection or try again shortly.")
-    daily = daily[["Open", "Close"]].copy()
-    daily.index = [d.date() for d in daily.index]
-    return hourly, daily[~daily.index.duplicated(keep="last")].sort_index()
+    return hourly, daily
 
 
 def at(day, t):
@@ -325,7 +372,7 @@ def result_message(log, rows):
         for _, r in g.iterrows():
             mark = "\u2705" if r["call_correct"] == "yes" else "\u274C"
             lines.append(f"{mark} {SLOT_LABEL[r['slot']]} said {r['call']} {pct(r['pred_gap_pct'])}")
-        lines.append("")
+        lines += ["", f"<i>Price source: {'NSE official' if first['price_source'] == 'NSE' else 'Yahoo (backup)'}</i>", ""]
     lines.append("<b>Score so far</b>")
     for slot, g in log[log["call_correct"].isin(["yes", "no"])].groupby("slot"):
         ok = (g["call_correct"] == "yes").sum()
@@ -389,7 +436,11 @@ def cmd_predict(hourly, daily, slot, now):
                               [(names[i], x[i], effect[i]) for i in top], missing))
 
 
-def cmd_score(daily):
+def cmd_score(yahoo, nse):
+    """Official NSE prices win; Yahoo fills any date NSE does not have."""
+    daily = pd.concat([nse, yahoo[~yahoo.index.isin(nse.index)]]).sort_index()
+    if daily.empty:
+        sys.exit("Neither NSE nor Yahoo returned Nifty prices, so nothing was scored.")
     log, days, done = read_log(), list(daily.index), []
     for i, r in log.iterrows():
         if pd.notna(r["actual_gap_pct"]) and r["actual_gap_pct"] != "":
@@ -403,7 +454,8 @@ def cmd_score(daily):
         hit = call(gap) == r["call"]
         vals = dict(target_date=str(target), actual_open=f"{opened:.2f}",
                     actual_gap_pct=f"{gap:.3f}", actual_call=call(gap),
-                    call_correct="yes" if hit else "no")
+                    call_correct="yes" if hit else "no",
+                    price_source="NSE" if base in nse.index and target in nse.index else "Yahoo")
         for k, v in vals.items():
             log.at[i, k] = v
         done.append(i)
@@ -427,7 +479,7 @@ def cmd_sample(hourly, daily):
             seen = {k: s[s.index <= pd.Timestamp(now)] for k, s in hourly.items()}
             last = day if slot == "evening" else days[-2]
             cmd_predict(seen, daily[[d <= last for d in days]], slot, now)
-        cmd_score(daily)
+        cmd_score(daily, nse_prices())
     LOG, PREFIX = real_log, ""
 
 
@@ -458,6 +510,8 @@ def main():
         if 0 < gap <= 3600:
             print(f"Waiting {gap / 60:.0f} minutes for {SLOT_TIME[a.slot]:%H:%M} IST", flush=True)
             clock.sleep(gap + 5)
+    if a.command == "score":
+        return cmd_score(yahoo_daily(), nse_prices())
     hourly, daily = load_data()
     if a.command == "backtest":
         cmd_backtest(hourly, daily)
@@ -465,8 +519,6 @@ def main():
         cmd_replay(hourly, daily)
     elif a.command == "sample":
         cmd_sample(hourly, daily)
-    elif a.command == "score":
-        cmd_score(daily)
     else:
         cmd_predict(hourly, daily, a.slot, datetime.now(IST))
 
