@@ -1,0 +1,21 @@
+name: Data source check (temporary)
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          t() { echo "=== $1"; code=$(curl -sSL -m 25 -o b.txt -w '%{http_code} %{content_type} %{size_download}B' "$2" 2>&1) || true; echo "RESULT $code"; head -c "${3:-300}" b.txt 2>/dev/null | tr -d '\000' ; echo; rm -f b.txt; sleep 2; }
+          N=https://nsearchives.nseindia.com/content/nsccl
+          t "NSE participant OI 24 Dec 2026" $N/fao_participant_oi_24122026.csv 1500
+          t "NSE participant OI 23 Dec 2026" $N/fao_participant_oi_23122026.csv 1500
+          t "NSE participant OI 24 Dec 2025 (history)" $N/fao_participant_oi_24122025.csv 400
+          t "NSE participant OI 24 Dec 2024 (history)" $N/fao_participant_oi_24122024.csv 400
+          t "NSE cash FII DII" https://www.nseindia.com/api/fiidiiTradeReact 600
+          t "Moneycontrol FII DII" https://www.moneycontrol.com/stocks/marketstats/fii_dii_activity/index.php 300
+          t "NSDL FPI" https://www.fpi.nsdl.co.in/web/Reports/Latest.aspx 300
+          t "NSE robots" https://www.nseindia.com/robots.txt 700
+          t "NSE archives robots" https://nsearchives.nseindia.com/robots.txt 500
+          t "Moneycontrol robots" https://www.moneycontrol.com/robots.txt 1200
