@@ -253,13 +253,24 @@ def write_log(df):
 PREFIX = ""
 
 
+def links():
+    repo = os.getenv("GITHUB_REPOSITORY")                # set by GitHub on every run
+    if not repo:
+        return ""
+    base = f"https://github.com/{repo}"
+    return (f'\n\n\U0001F4DC <a href="{base}/blob/main/predictions.csv">History</a>'
+            f'  |  \U0001F4C8 <a href="{base}/blob/main/RESULTS.md">Accuracy</a>'
+            f'  |  \u2699\uFE0F <a href="{base}/actions">Runs</a>')
+
+
 def notify(text):
     """text is Telegram HTML; the run log gets the same message without the tags."""
-    text = PREFIX + text
+    text = PREFIX + text + links()
     print(html.unescape(re.sub(r"<[^>]+>", "", text)) + "\n")
     token, chat = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if token and chat:
-        body = urllib.parse.urlencode({"chat_id": chat, "text": text, "parse_mode": "HTML"}).encode()
+        body = urllib.parse.urlencode({"chat_id": chat, "text": text, "parse_mode": "HTML",
+                                       "link_preview_options": '{"is_disabled": true}'}).encode()
         try:
             urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=20)
             return True
