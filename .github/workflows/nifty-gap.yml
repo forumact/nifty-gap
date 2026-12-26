@@ -1,0 +1,63 @@
+name: Nifty gap tracker
+
+on:
+  schedule:                      # times are UTC; India is UTC+5:30
+    - cron: "45 2 * * 1-5"       # 08:15 IST, waits, predicts at 08:45
+    - cron: "5 4 * * 1-5"        # 09:35 IST, scores the real open
+    - cron: "20 9 * * 1-5"       # 14:50 IST, waits, predicts at 15:20
+  workflow_dispatch:
+    inputs:
+      job:
+        description: What to run now
+        type: choice
+        options: [backtest, score, predict morning, predict evening]
+        default: backtest
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nifty-gap
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      SCHEDULE: ${{ github.event.schedule }}
+      CHOSEN: ${{ inputs.job }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q yfinance pandas numpy tzdata
+      - name: Run
+        shell: bash
+        run: |
+          set -o pipefail
+          case "$SCHEDULE" in
+            "45 2 * * 1-5") JOB="predict morning" ;;
+            "5 4 * * 1-5")  JOB="score" ;;
+            "20 9 * * 1-5") JOB="predict evening" ;;
+            *)              JOB="$CHOSEN" ;;
+          esac
+          case "$JOB" in predict*) JOB="$JOB --wait" ;; esac
+          python gap_tracker.py $JOB 2>&1 | tee out.txt
+      - name: Save results
+        if: always()
+        shell: bash
+        run: |
+          F='```'
+          { echo "$F"; cat out.txt 2>/dev/null; echo "$F"; } >> "$GITHUB_STEP_SUMMARY"
+          [ -f predictions.csv ] || exit 0
+          { echo "# Results so far"; echo "$F"; python gap_tracker.py report 2>&1 || true; echo "$F"; } > RESULTS.md
+          git config user.name "gap-tracker"
+          git config user.email "gap-tracker@users.noreply.github.com"
+          git add predictions.csv RESULTS.md
+          git diff --cached --quiet && exit 0
+          git commit -qm "Update predictions"
+          git pull -q --rebase && git push -q
