@@ -1,0 +1,33 @@
+name: Data source check (temporary)
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "mcp<2" yfinance
+      - run: |
+          cat > c.py <<'P'
+          import asyncio
+          from mcp import ClientSession
+          from mcp.client.streamable_http import streamablehttp_client
+          async def go(u,calls):
+              async with streamablehttp_client(u) as (r,w,_):
+                  async with ClientSession(r,w) as s:
+                      await s.initialize()
+                      for t in (await s.list_tools()).tools:
+                          if t.name in [c[0] for c in calls]: print("SCHEMA",t.name,t.inputSchema," ".join(t.description.split()))
+                      for n,a in calls:
+                          x=await s.call_tool(n,a); print("CALL",n,a,x.isError)
+                          for c in x.content: print("OUT",getattr(c,"text","")[:3500].replace("\n"," "))
+          for u,c in (("https://mcp.nseindia.in/cmmkt/mcp",[("cm_get_index_quote",{"indexName":"NIFTY 50"})]),
+                      ("https://mcp.nseindia.in/bhavcopy/cm/mcp",[("get_index_history",{"indexName":"NIFTY 50","months":1}),("get_index_snapshot",{"date":"2026-12-24","filter":"NIFTY 50"})])):
+              try: asyncio.run(asyncio.wait_for(go(u,c),90))
+              except BaseException as e: print("ERR",repr(e)[:300],[repr(x)[:300] for x in getattr(e,"exceptions",[])])
+          import yfinance as yf
+          print("YAHOO",yf.Ticker("^NSEI").history(period="1mo",auto_adjust=False)[["Open","Close"]].round(2).to_csv().replace("\n"," ; "))
+          P
+          python c.py
