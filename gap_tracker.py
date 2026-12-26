@@ -277,10 +277,17 @@ def prediction_message(slot, day, gap, prob_up, err, ref, factors, missing):
     c = call(gap)
     when = f"{day:%a %d %b}" if slot == "morning" else "next session"
     bar = "\u25B0" * round(prob_up * 10) + "\u25B1" * (10 - round(prob_up * 10))
+    pts = round(ref * gap / 100)
+    pts = f"{pts:+,d} pts" if pts else "0 pts"
+    if slot == "morning":
+        level = [f"\U0001F3AF Expected open: <b>{ref * (1 + gap / 100):,.0f}</b> ({pts})",
+                 f"\U0001F4CD Previous close: {ref:,.0f}"]
+    else:                                # today's close isn't known yet, so give no exact level
+        level = [f"\U0001F3AF Expected gap: <b>{pts}</b> from today's close",
+                 f"\U0001F4CD Nifty at 3:15 PM: {ref:,.0f}"]
     lines = [f"{ICON[c]} <b>{c}  {pct(gap)}</b>",
              f"Nifty open, {when} \u00B7 {SLOT_LABEL[slot]} prediction", "",
-             f"\U0001F3AF Expected open: <b>{ref * (1 + gap / 100):,.0f}</b> ({ref * gap / 100:+,.0f} pts)",
-             f"\U0001F4CD {'Previous close' if slot == 'morning' else 'Nifty at 3:15 PM'}: {ref:,.0f}",
+             *level,
              f"\U0001F4CF Usual error: \u00B1{err:.2f}% (\u00B1{ref * err / 100:,.0f} pts)", "",
              f"Chance of a higher open: <b>{prob_up:.0%}</b>", bar]
     if c != "FLAT" and abs(gap) < err:
