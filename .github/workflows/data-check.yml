@@ -1,0 +1,28 @@
+name: Data source check (temporary)
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "mcp<2"
+      - run: |
+          cat > c.py <<'P'
+          import asyncio, json
+          from mcp import ClientSession
+          from mcp.client.streamable_http import streamablehttp_client
+          async def go(n,u):
+              print("=== SERVER",n,flush=True)
+              async with streamablehttp_client(u) as (r,w,_):
+                  async with ClientSession(r,w) as s:
+                      i=await s.initialize(); print("INSTR",(i.instructions or "")[:1500])
+                      for t in (await s.list_tools()).tools:
+                          print("TOOL",t.name,"|"," ".join((t.description or "").split())[:260],"|",list((t.inputSchema or {}).get("properties",{})))
+          for n,u in (("bhavcopy","https://mcp.nseindia.in/bhavcopy/cm/mcp"),("live","https://mcp.nseindia.in/cmmkt/mcp")):
+              try: asyncio.run(asyncio.wait_for(go(n,u),90))
+              except BaseException as e: print("ERR",type(e).__name__,str(e)[:300],[str(x)[:300] for x in getattr(e,"exceptions",[])])
+          P
+          python c.py
