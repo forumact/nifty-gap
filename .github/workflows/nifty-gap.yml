@@ -10,7 +10,7 @@ on:
       job:
         description: What to run now
         type: choice
-        options: [backtest, telegram-test, replay, score, predict morning, predict evening]
+        options: [backtest, telegram-test, sample, replay, score, predict morning, predict evening]
         default: backtest
 
 permissions:

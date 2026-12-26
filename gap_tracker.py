@@ -240,7 +240,11 @@ def write_log(df):
     tmp.replace(LOG)
 
 
+PREFIX = ""
+
+
 def notify(text):
+    text = PREFIX + text
     print(text)
     token, chat = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if token and chat:
@@ -336,6 +340,23 @@ def cmd_score(daily):
         print("Nothing new to score.")
 
 
+def cmd_sample(hourly, daily):
+    """Send the three daily messages for the last session, without touching the real log."""
+    global LOG, PREFIX
+    import tempfile
+    real_log, days = LOG, list(daily.index)
+    PREFIX = "SAMPLE, past data, not a live prediction\n"
+    with tempfile.TemporaryDirectory() as folder:
+        LOG = Path(folder) / "sample.csv"
+        for slot, day in (("evening", days[-2]), ("morning", days[-1])):
+            now = at(day, SLOT_TIME[slot])
+            seen = {k: s[s.index <= pd.Timestamp(now)] for k, s in hourly.items()}
+            last = day if slot == "evening" else days[-2]
+            cmd_predict(seen, daily[[d <= last for d in days]], slot, now)
+        cmd_score(daily)
+    LOG, PREFIX = real_log, ""
+
+
 def cmd_report():
     log = read_log()
     log = log[log["actual_gap_pct"].notna() & (log["actual_gap_pct"] != "")]
@@ -348,7 +369,7 @@ def cmd_report():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["backtest", "replay", "predict", "score", "report", "telegram-test"])
+    p.add_argument("command", choices=["backtest", "replay", "predict", "score", "report", "telegram-test", "sample"])
     p.add_argument("slot", nargs="?", choices=list(SLOT_TIME))
     p.add_argument("--wait", action="store_true", help="if started early, wait for the slot time")
     a = p.parse_args()
@@ -368,6 +389,8 @@ def main():
         cmd_backtest(hourly, daily)
     elif a.command == "replay":
         cmd_replay(hourly, daily)
+    elif a.command == "sample":
+        cmd_sample(hourly, daily)
     elif a.command == "score":
         cmd_score(daily)
     else:
