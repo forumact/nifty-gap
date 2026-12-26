@@ -12,8 +12,10 @@ Nifty opening-gap tracker: predict, record, score.
 It places no orders. Predictions are estimates, not trading advice.
 """
 import argparse
+import html
 import math
 import os
+import re
 import sys
 import time as clock
 import urllib.parse
@@ -51,6 +53,14 @@ FEATURES = {
     "evening": ["nifty_day", "nifty_last_hour", "india_vix"] + GLOBAL + ["nikkei", "hangseng"],
     "morning": ["nifty_day"] + GLOBAL + ["nikkei"],
 }
+LABELS = {
+    "nifty_day": "Nifty, full day", "nifty_last_hour": "Nifty, last hour", "india_vix": "India VIX",
+    "sp500_fut": "S&P 500 futures", "nasdaq_fut": "Nasdaq futures", "us10y_note": "US 10Y bond price",
+    "brent": "Brent crude", "dollar_index": "Dollar index", "usdinr": "USD/INR",
+    "nikkei": "Nikkei", "hangseng": "Hang Seng",
+}
+SLOT_LABEL = {"evening": "3:20 PM", "morning": "8:45 AM"}
+ICON = {"GAP UP": "\U0001F7E2", "GAP DOWN": "\U0001F534", "FLAT": "\u26AA"}
 COLUMNS = ["slot", "base_date", "run_at", "pred_gap_pct", "call", "prob_up", "typical_error",
            "top_factors", "missing", "target_date", "actual_open", "actual_gap_pct",
            "actual_call", "call_correct"]
@@ -244,17 +254,65 @@ PREFIX = ""
 
 
 def notify(text):
+    """text is Telegram HTML; the run log gets the same message without the tags."""
     text = PREFIX + text
-    print(text)
+    print(html.unescape(re.sub(r"<[^>]+>", "", text)) + "\n")
     token, chat = os.getenv("TELEGRAM_TOKEN"), os.getenv("TELEGRAM_CHAT_ID")
     if token and chat:
-        body = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
+        body = urllib.parse.urlencode({"chat_id": chat, "text": text, "parse_mode": "HTML"}).encode()
         try:
             urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=20)
             return True
         except Exception as exc:                         # never print the token
             print(f"Telegram message failed: {type(exc).__name__}", file=sys.stderr)
     return False
+
+
+def pct(v):
+    v = round(float(v), 2)
+    return f"{v:+.2f}%" if v else "0.00%"
+
+
+def prediction_message(slot, day, gap, prob_up, err, ref, factors, missing):
+    c = call(gap)
+    when = f"{day:%a %d %b}" if slot == "morning" else "next session"
+    bar = "\u25B0" * round(prob_up * 10) + "\u25B1" * (10 - round(prob_up * 10))
+    lines = [f"{ICON[c]} <b>{c}  {pct(gap)}</b>",
+             f"Nifty open, {when} \u00B7 {SLOT_LABEL[slot]} prediction", "",
+             f"\U0001F3AF Expected open: <b>{ref * (1 + gap / 100):,.0f}</b> ({ref * gap / 100:+,.0f} pts)",
+             f"\U0001F4CD {'Previous close' if slot == 'morning' else 'Nifty at 3:15 PM'}: {ref:,.0f}",
+             f"\U0001F4CF Usual error: \u00B1{err:.2f}% (\u00B1{ref * err / 100:,.0f} pts)", "",
+             f"Chance of a higher open: <b>{prob_up:.0%}</b>", bar]
+    if c != "FLAT" and abs(gap) < err:
+        lines += ["", "\u26A0\uFE0F Weak signal: the gap is smaller than the usual error"]
+    lines += ["", "<b>What is driving it</b>"]
+    shown = [(n, x, e) for n, x, e in factors if abs(e) >= 0.005]
+    for n, x, e in shown:
+        lines.append(f"{chr(0x1F53C) if e > 0 else chr(0x1F53D)} {html.escape(LABELS[n])} {pct(x)}"
+                     f" \u2192 {'adds' if e > 0 else 'cuts'} {abs(e):.2f}%")
+    if not shown:
+        lines.append("No strong driver")
+    if missing:
+        lines += ["", "\u26A0\uFE0F Missing data: " + html.escape(", ".join(LABELS[n] for n in missing))]
+    return "\n".join(lines)
+
+
+def result_message(log, rows):
+    lines = []
+    for target, g in log.loc[rows].groupby("target_date"):
+        first, day = g.iloc[0], datetime.strptime(target, "%Y-%m-%d")
+        lines += [f"\U0001F4CA <b>Result, {day:%a %d %b}</b>",
+                  f"Nifty opened <b>{float(first['actual_open']):,.0f}</b>  {ICON[first['actual_call']]} "
+                  f"{first['actual_call']} {pct(first['actual_gap_pct'])}", ""]
+        for _, r in g.iterrows():
+            mark = "\u2705" if r["call_correct"] == "yes" else "\u274C"
+            lines.append(f"{mark} {SLOT_LABEL[r['slot']]} said {r['call']} {pct(r['pred_gap_pct'])}")
+        lines.append("")
+    lines.append("<b>Score so far</b>")
+    for slot, g in log[log["call_correct"].isin(["yes", "no"])].groupby("slot"):
+        ok = (g["call_correct"] == "yes").sum()
+        lines.append(f"{SLOT_LABEL[slot]}: {ok} of {len(g)} correct ({ok / len(g):.0%})")
+    return "\n".join(lines)
 
 
 def cmd_telegram():
@@ -306,12 +364,11 @@ def cmd_predict(hourly, daily, slot, now):
                typical_error=f"{err:.3f}", top_factors=factors, missing=", ".join(missing))
     write_log(pd.concat([log[~same], pd.DataFrame([row], dtype=object)], ignore_index=True))
 
-    points = gap / 100 * price_at(hourly["nifty"], cutoff)
-    notify(f"Nifty next open ({slot} run, {now:%d %b %H:%M})\n"
-           f"{call(gap)}  {gap:+.2f}% (about {points:+.0f} points)\n"
-           f"Chance of opening higher: {prob_up:.0%}. Typical miss: {err:.2f}%\n"
-           f"Main factors: {factors}"
-           + (f"\nMissing data: {', '.join(missing)}" if missing else ""))
+    ref = price_at(hourly["nifty"], cutoff)
+    if slot == "morning" and base in daily.index:
+        ref = float(daily.loc[base, "Close"])
+    notify(prediction_message(slot, now, gap, prob_up, err, ref,
+                              [(names[i], x[i], effect[i]) for i in top], missing))
 
 
 def cmd_score(daily):
@@ -331,11 +388,10 @@ def cmd_score(daily):
                     call_correct="yes" if hit else "no")
         for k, v in vals.items():
             log.at[i, k] = v
-        done.append(f"{target} {r['slot']}: said {r['call']} {float(r['pred_gap_pct']):+.2f}%, "
-                    f"opened {call(gap)} {gap:+.2f}% ({'correct' if hit else 'wrong'})")
+        done.append(i)
     if done:
         write_log(log)
-        notify("Nifty prediction results\n" + "\n".join(done))
+        notify(result_message(log, done))
     else:
         print("Nothing new to score.")
 
@@ -345,7 +401,7 @@ def cmd_sample(hourly, daily):
     global LOG, PREFIX
     import tempfile
     real_log, days = LOG, list(daily.index)
-    PREFIX = "SAMPLE, past data, not a live prediction\n"
+    PREFIX = "\U0001F9EA <i>SAMPLE from past data</i>\n\n"
     with tempfile.TemporaryDirectory() as folder:
         LOG = Path(folder) / "sample.csv"
         for slot, day in (("evening", days[-2]), ("morning", days[-1])):
