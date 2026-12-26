@@ -10,7 +10,7 @@ on:
       job:
         description: What to run now
         type: choice
-        options: [backtest, replay, score, predict morning, predict evening]
+        options: [backtest, telegram-test, replay, score, predict morning, predict evening]
         default: backtest
 
 permissions:
@@ -47,6 +47,12 @@ jobs:
           esac
           case "$JOB" in predict*) JOB="$JOB --wait" ;; esac
           python gap_tracker.py $JOB 2>&1 | tee out.txt
+      - name: Tell Telegram if the run failed
+        if: failure() && env.TELEGRAM_TOKEN != '' && env.TELEGRAM_CHAT_ID != ''
+        run: |
+          curl -s -o /dev/null "https://api.telegram.org/bot$TELEGRAM_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=Nifty gap tracker: a run failed. See https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Save results
         if: always()
         shell: bash

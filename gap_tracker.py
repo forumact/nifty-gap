@@ -247,8 +247,17 @@ def notify(text):
         body = urllib.parse.urlencode({"chat_id": chat, "text": text}).encode()
         try:
             urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage", body, timeout=20)
+            return True
         except Exception as exc:                         # never print the token
             print(f"Telegram message failed: {type(exc).__name__}", file=sys.stderr)
+    return False
+
+
+def cmd_telegram():
+    if not (os.getenv("TELEGRAM_TOKEN") and os.getenv("TELEGRAM_CHAT_ID")):
+        sys.exit("Add both secrets first: TELEGRAM_TOKEN and TELEGRAM_CHAT_ID.")
+    if not notify("Nifty gap tracker: Telegram is connected."):
+        sys.exit("Telegram refused the message. Check both secrets, and press Start in your bot's chat.")
 
 
 def cmd_predict(hourly, daily, slot, now):
@@ -339,12 +348,14 @@ def cmd_report():
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", choices=["backtest", "replay", "predict", "score", "report"])
+    p.add_argument("command", choices=["backtest", "replay", "predict", "score", "report", "telegram-test"])
     p.add_argument("slot", nargs="?", choices=list(SLOT_TIME))
     p.add_argument("--wait", action="store_true", help="if started early, wait for the slot time")
     a = p.parse_args()
     if a.command == "predict" and not a.slot:
         p.error("predict needs: evening or morning")
+    if a.command == "telegram-test":
+        return cmd_telegram()
     if a.command == "report":
         return cmd_report()
     if a.command == "predict" and a.wait:
