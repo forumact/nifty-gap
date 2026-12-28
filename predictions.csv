@@ -1,0 +1,2 @@
+slot,base_date,run_at,pred_gap_pct,call,prob_up,typical_error,top_factors,missing,target_date,actual_open,actual_gap_pct,actual_call,call_correct,price_source
+morning,2026-12-24,2026-12-28 09:08,-0.086,FLAT,0.39,0.287,nikkei -1.17% -> -0.09%; sp500_fut +0.20% -> +0.06%; nifty_day -0.77% -> -0.05%; usdinr -0.00% -> -0.03%,,,,,,,
