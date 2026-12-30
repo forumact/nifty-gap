@@ -1,5 +1,5 @@
 slot,base_date,run_at,pred_gap_pct,call,prob_up,typical_error,top_factors,missing,target_date,actual_open,actual_gap_pct,actual_call,call_correct,price_source
 morning,2026-12-24,2026-12-28 15:52,-0.078,FLAT,0.39,0.290,nikkei -1.17% -> -0.10%; sp500_fut +0.20% -> +0.06%; nifty_day -0.77% -> -0.05%; nasdaq_fut -0.28% -> +0.03%,,2026-12-28,25280.80,0.002,FLAT,yes,NSE
 morning,2026-12-28,2026-12-29 15:29,0.094,FLAT,0.61,0.287,sp500_fut +0.32% -> +0.09%; nasdaq_fut +0.81% -> -0.06%; nikkei +0.92% -> +0.06%; nifty_day +0.35% -> +0.02%,,2026-12-29,25401.30,0.042,FLAT,yes,NSE
-evening,2026-12-29,2026-12-29 22:47,0.008,FLAT,0.53,0.359,us10y_note -0.38% -> +0.06%; nikkei +1.16% -> -0.06%; nifty_day -0.69% -> -0.04%; sp500_fut +0.31% -> +0.02%,,,,,,,
-morning,2026-12-29,2026-12-30 15:22,0.088,FLAT,0.61,0.286,brent -2.43% -> +0.12%; sp500_fut -0.15% -> -0.06%; nifty_day -0.51% -> -0.03%; usdinr -0.00% -> -0.03%,,,,,,,
+evening,2026-12-29,2026-12-29 22:47,0.008,FLAT,0.53,0.359,us10y_note -0.38% -> +0.06%; nikkei +1.16% -> -0.06%; nifty_day -0.69% -> -0.04%; sp500_fut +0.31% -> +0.02%,,2026-12-30,25322.30,0.188,FLAT,yes,NSE
+morning,2026-12-29,2026-12-30 15:22,0.088,FLAT,0.61,0.286,brent -2.43% -> +0.12%; sp500_fut -0.15% -> -0.06%; nifty_day -0.51% -> -0.03%; usdinr -0.00% -> -0.03%,,2026-12-30,25322.30,0.188,FLAT,yes,NSE
