@@ -1,14 +1,14 @@
 # Results so far
 ```
 
-EVENING predictions, 2026-12-30 to 2026-12-31
-  sessions                       2
-  UP/FLAT/DOWN call correct      100%   (always saying FLAT: 100%)
-  average miss                   0.24%   (always guessing no gap: 0.16%)
+EVENING predictions, 2026-12-30 to 2027-01-01
+  sessions                       3
+  UP/FLAT/DOWN call correct      67%   (always saying FLAT: 67%)
+  average miss                   0.31%   (always guessing no gap: 0.25%)
 
-MORNING predictions, 2026-12-28 to 2026-12-31
-  sessions                       4
-  UP/FLAT/DOWN call correct      75%   (always saying FLAT: 100%)
-  average miss                   0.18%   (always guessing no gap: 0.09%)
-  direction right on gap calls   0%   (1 calls)
+MORNING predictions, 2026-12-28 to 2027-01-01
+  sessions                       5
+  UP/FLAT/DOWN call correct      80%   (always saying FLAT: 80%)
+  average miss                   0.15%   (always guessing no gap: 0.16%)
+  direction right on gap calls   50%   (2 calls)
 ```
